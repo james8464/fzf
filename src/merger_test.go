@@ -119,3 +119,56 @@ func TestMergerSorted(t *testing.T) {
 		}
 	}
 }
+
+func TestFindIndexOutsideSnapshot(t *testing.T) {
+	chunk := &Chunk{count: 3}
+	for i := range chunk.count {
+		chunk.items[i].text.Index = int32(i + 10)
+	}
+	for _, tac := range []bool{false, true} {
+		mg := PassMerger(&[]*Chunk{chunk}, tac, revision{}, 1)
+		for _, index := range []int32{9, 10, 13, 14} {
+			if got := mg.FindIndex(index); got != -1 {
+				t.Errorf("tac=%t: FindIndex(%d) = %d, want -1", tac, index, got)
+			}
+		}
+		for i := range mg.Length() {
+			if got := mg.FindIndex(mg.Get(i).item.Index()); got != i {
+				t.Errorf("tac=%t: got %d, want %d", tac, got, i)
+			}
+		}
+	}
+}
+
+func BenchmarkFindExpiredIndex(b *testing.B) {
+	lists := make([][]Result, 8)
+	for i := range lists {
+		lists[i] = make([]Result, 1000)
+		for j := range lists[i] {
+			lists[i][j].item = &Item{text: util.Chars{Index: int32(i*1000 + j + 1)}}
+		}
+	}
+	b.ResetTimer()
+	for range b.N {
+		mg := NewMerger(nil, lists, true, false, revision{}, 1, 8001)
+		if mg.FindIndex(0) != -1 {
+			b.Fatal("found expired item")
+		}
+	}
+}
+
+func TestFindIndexAcrossWrap(t *testing.T) {
+	const first int32 = 1<<31 - 1
+	const second int32 = -1 << 31
+	list := []Result{
+		{item: &Item{text: util.Chars{Index: first}}},
+		{item: &Item{text: util.Chars{Index: second}}},
+	}
+	mg := NewMerger(nil, [][]Result{list}, true, false, revision{}, first, second+1)
+	if mg.FindIndex(first-1) != -1 || mg.FindIndex(second+1) != -1 || len(mg.merged) != 0 {
+		t.Fatal("out-of-range lookups should not merge results")
+	}
+	if mg.FindIndex(first) != 0 || mg.FindIndex(second) != 1 {
+		t.Fatal("lost an item across index wraparound")
+	}
+}

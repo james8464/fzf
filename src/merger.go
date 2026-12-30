@@ -111,8 +111,12 @@ func (mg *Merger) First() Result {
 	return mg.Get(0)
 }
 
-// FindIndex returns the index of the item with the given item index
+// FindIndex returns the position of the given item, or -1 if it is absent.
 func (mg *Merger) FindIndex(itemIndex int32) int {
+	// Item indexes can wrap around the int32 boundary during streaming.
+	if mg.count == 0 || uint32(itemIndex-mg.minIndex) >= uint32(mg.maxIndex-mg.minIndex) {
+		return -1
+	}
 	index := -1
 	if mg.pass {
 		index = int(itemIndex - mg.minIndex)
