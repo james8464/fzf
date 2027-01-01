@@ -1,6 +1,7 @@
 package fzf
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -122,4 +123,47 @@ func TestTransform(t *testing.T) {
 func TestTransformIndexOutOfBounds(t *testing.T) {
 	s, _ := splitNth("1")
 	Transform([]Token{}, s)
+}
+
+func TestTokenizeRegexRemainder(t *testing.T) {
+	delim := delimiterRegexp("[:|]+")
+	for _, tc := range []struct {
+		text string
+		want []string
+	}{
+		{"", nil},
+		{"界", []string{"界"}},
+		{"界::", []string{"界::"}},
+		{"界::a|b", []string{"界::", "a|", "b"}},
+	} {
+		tokens := Tokenize(tc.text, delim)
+		if len(tokens) != len(tc.want) {
+			t.Errorf("%q: got %d tokens, want %d", tc.text, len(tokens), len(tc.want))
+			continue
+		}
+		var prefix int32
+		for i, want := range tc.want {
+			if tokens[i].text.ToString() != want || tokens[i].prefixLength != prefix {
+				t.Errorf("%q: token %d = %s, want %q at %d", tc.text, i, tokens[i], want, prefix)
+			}
+			prefix += int32(len([]rune(want)))
+		}
+	}
+}
+
+func BenchmarkTokenizeRegex(b *testing.B) {
+	delim := delimiterRegexp("[:|]+")
+	for _, tc := range []struct{ name, text string }{
+		{"no-match", "filename"},
+		{"fields", "src/main.go:42:7:func main()"},
+		{"trailing", "src/main.go:42:7:"},
+		{"wide", strings.Repeat("foo|bar:", 16) + "end"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				Tokenize(tc.text, delim)
+			}
+		})
+	}
 }

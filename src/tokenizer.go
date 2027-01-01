@@ -134,14 +134,18 @@ func ParseRange(str *string) (Range, bool) {
 	return newRange(n, n), true
 }
 
+func makeToken(text string, prefixLength int) Token {
+	chars := util.ToChars(stringBytes(text))
+	return Token{&chars, int32(prefixLength)}
+}
+
 func withPrefixLengths(tokens []string, begin int) []Token {
 	ret := make([]Token, len(tokens))
 
 	prefixLength := begin
 	for idx := range tokens {
-		chars := util.ToChars(stringBytes(tokens[idx]))
-		ret[idx] = Token{&chars, int32(prefixLength)}
-		prefixLength += chars.Length()
+		ret[idx] = makeToken(tokens[idx], prefixLength)
+		prefixLength += ret[idx].text.Length()
 	}
 	return ret
 }
@@ -201,21 +205,22 @@ func Tokenize(text string, delimiter Delimiter) []Token {
 		return withPrefixLengths(strings.SplitAfter(text, *delimiter.str), 0)
 	}
 
-	// FIXME performance
-	var tokens []string
-	if delimiter.regex != nil {
-		locs := delimiter.regex.FindAllStringIndex(text, -1)
-		begin := 0
-		tokens = make([]string, len(locs))
-		for i, loc := range locs {
-			tokens[i] = text[begin:loc[1]]
-			begin = loc[1]
-		}
-		if begin < len(text) {
-			tokens = append(tokens, text[begin:])
-		}
+	locs := delimiter.regex.FindAllStringIndex(text, -1)
+	count := len(locs)
+	if len(text) > 0 && (count == 0 || locs[count-1][1] < len(text)) {
+		count++
 	}
-	return withPrefixLengths(tokens, 0)
+	tokens := make([]Token, count)
+	begin, prefixLength := 0, 0
+	for i, loc := range locs {
+		tokens[i] = makeToken(text[begin:loc[1]], prefixLength)
+		prefixLength += tokens[i].text.Length()
+		begin = loc[1]
+	}
+	if begin < len(text) {
+		tokens[len(locs)] = makeToken(text[begin:], prefixLength)
+	}
+	return tokens
 }
 
 // StripLastDelimiter removes the trailing delimiter
